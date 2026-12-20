@@ -1,0 +1,552 @@
+name: Build Meeting APKs
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app: host
+            name: 会议发起者
+            appId: com.meeting.host
+            pkg: com/meeting/host
+            mode: host
+          - app: join
+            name: 会议加入者
+            appId: com.meeting.join
+            pkg: com/meeting/join
+            mode: join
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Build APK
+        env:
+          ANDROID_HOME: /usr/local/lib/android/sdk
+          ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+        run: |
+          set -e
+          yes | /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
+
+          mkdir -p cap/www
+          cd cap
+          npm init -y > /dev/null
+          npm install @capacitor/core@5 @capacitor/cli@5 @capacitor/android@5 --no-audit --no-fund > /dev/null
+          npx cap init "Meeting" "${{ matrix.appId }}" --web-dir=www
+          curl -sL https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js -o www/peerjs.min.js
+
+          cat << 'EOF' > www/index.html
+          <!DOCTYPE html>
+          <html lang="zh-CN">
+          <head>
+            <meta charset="UTF-8">
+            <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+            <title>视频会议</title>
+            <style>
+              *{margin:0;padding:0;box-sizing:border-box}
+              html,body{height:100%;font-family:"PingFang SC","Microsoft YaHei",sans-serif;background:#14161a;color:#fff;overflow:hidden}
+              .hidden{display:none!important}
+              .lobby{height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:20px;background:radial-gradient(circle at 50% 30%,#232838,#14161a 70%)}
+              .lobby h1{font-size:26px;letter-spacing:2px}
+              .lobby input{width:300px;max-width:90vw;padding:12px 14px;border-radius:8px;border:1px solid #2e3444;background:#1c1f28;color:#fff;font-size:15px;outline:none}
+              .lobby button{width:300px;max-width:90vw;padding:12px;border:none;border-radius:8px;background:#2f7bff;color:#fff;font-size:16px}
+              .meeting{height:100vh;display:flex;flex-direction:column}
+              .topbar{height:48px;display:flex;align-items:center;justify-content:space-between;padding:0 12px;background:#1b1e26;border-bottom:1px solid #262b36;font-size:13px;color:#b6bdcc}
+              .tag{background:#2f7bff22;color:#5b9bff;padding:3px 8px;border-radius:16px;font-family:monospace;margin:0 4px}
+              .grid{flex:1;display:flex;flex-wrap:wrap;align-content:flex-start;gap:8px;padding:8px;overflow-y:auto}
+              .tile{position:relative;flex:1 1 300px;min-width:180px;max-width:520px;aspect-ratio:16/9;background:#000;border-radius:10px;overflow:hidden}
+              .tile video{width:100%;height:100%;object-fit:cover;display:block}
+              .tile .label{position:absolute;left:6px;bottom:6px;background:rgba(0,0,0,.6);padding:2px 7px;border-radius:4px;font-size:12px}
+              .controls{height:68px;display:flex;align-items:center;justify-content:center;gap:8px;padding:0 8px;background:#1b1e26;border-top:1px solid #262b36;flex-wrap:wrap}
+              .controls button{padding:9px 12px;border:none;border-radius:8px;background:#2a2f3c;color:#e6ebf5;font-size:13px}
+              .controls button.active{background:#2f7bff}
+              .controls button.danger{background:#e8443a}
+            </style>
+          </head>
+          <body>
+          <div class="lobby" id="lobby">
+            <h1 id="lobbyTitle"></h1>
+            <input id="roomInput" class="hidden" placeholder="输入房间号，如 M123456">
+            <input id="nameInput" placeholder="你的昵称" value="用户">
+            <button id="mainBtn"></button>
+          </div>
+
+          <div class="meeting hidden" id="meeting">
+            <div class="topbar">
+              <span>房间：<span class="tag" id="roomTag"></span><button id="copyBtn" style="background:#2a2f3c;color:#fff;border:none;border-radius:4px;padding:2px 6px;font-size:12px">复制</button></span>
+              <span id="statusText">连接中...</span>
+            </div>
+            <div class="grid" id="grid"></div>
+            <div class="controls">
+              <button id="micBtn">🎤 静音</button>
+              <button id="camBtn">📷 关摄像头</button>
+              <button id="shareBtn">🖥️ 共享屏幕</button>
+              <button id="leaveBtn" class="danger">📞 离开</button>
+            </div>
+          </div>
+
+          <script src="peerjs.min.js"></script>
+          <script>
+          const APP_MODE = '__MODE__';
+          let peer = null, localStream = null, screenStream = null, myRoom = '', myName = '';
+          let localVideoEl = null;
+          const calls = new Map();
+          const remoteTiles = new Map();
+
+          if (!navigator.mediaDevices) navigator.mediaDevices = {};
+          const origGetDisplayMedia = navigator.mediaDevices.getDisplayMedia;
+          navigator.mediaDevices.getDisplayMedia = async function () {
+            if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ScreenShare) {
+              await window.Capacitor.Plugins.ScreenShare.start();
+              const canvas = document.createElement('canvas');
+              canvas.width = 720;
+              canvas.height = 1280;
+              const ctx = canvas.getContext('2d');
+              const stream = canvas.captureStream(10);
+              const track = stream.getVideoTracks()[0];
+              const img = new Image();
+              window.__onScreenFrame = (dataUrl) => {
+                img.onload = () => ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                img.src = dataUrl;
+              };
+              const oldStop = track.stop.bind(track);
+              track.stop = () => {
+                try { window.Capacitor.Plugins.ScreenShare.stop(); } catch (e) {}
+                oldStop();
+              };
+              return stream;
+            }
+            if (origGetDisplayMedia) return origGetDisplayMedia.call(navigator.mediaDevices, { video: true, audio: false });
+            throw new Error('不支持屏幕共享');
+          };
+
+          const lobby = document.getElementById('lobby');
+          const meeting = document.getElementById('meeting');
+          const grid = document.getElementById('grid');
+          const roomTag = document.getElementById('roomTag');
+          const statusText = document.getElementById('statusText');
+          const roomInput = document.getElementById('roomInput');
+          const nameInput = document.getElementById('nameInput');
+
+          if (APP_MODE === 'host') {
+            document.getElementById('lobbyTitle').textContent = '发起会议';
+            document.getElementById('mainBtn').textContent = '创建会议';
+          } else {
+            document.getElementById('lobbyTitle').textContent = '加入会议';
+            roomInput.classList.remove('hidden');
+            document.getElementById('mainBtn').textContent = '加入会议';
+          }
+
+          document.getElementById('mainBtn').onclick = async () => {
+            myName = nameInput.value.trim() || '用户';
+            if (APP_MODE === 'host') {
+              myRoom = 'M' + Math.random().toString(36).substring(2, 8).toUpperCase();
+            } else {
+              myRoom = roomInput.value.trim();
+              if (!myRoom) { alert('请输入房间号'); return; }
+            }
+            lobby.classList.add('hidden');
+            meeting.classList.remove('hidden');
+            roomTag.textContent = myRoom;
+            await initMedia();
+            addLocalTile();
+            startPeer();
+          };
+
+          async function initMedia() {
+            try {
+              localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+            } catch (e) {
+              try { localStream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+              catch (e2) { localStream = new MediaStream(); }
+            }
+          }
+
+          function addLocalTile() {
+            const tile = document.createElement('div');
+            tile.className = 'tile';
+            localVideoEl = document.createElement('video');
+            localVideoEl.autoplay = true;
+            localVideoEl.playsInline = true;
+            localVideoEl.muted = true;
+            localVideoEl.srcObject = localStream;
+            const label = document.createElement('span');
+            label.className = 'label';
+            label.textContent = myName + '（我）';
+            tile.append(localVideoEl, label);
+            grid.appendChild(tile);
+          }
+
+          function startPeer() {
+            if (APP_MODE === 'host') {
+              peer = new Peer('mtg-' + myRoom, { debug: 1 });
+              peer.on('open', () => { statusText.textContent = '已创建，等待加入'; });
+              peer.on('call', (call) => {
+                call.answer(screenStream || localStream);
+                bindCall(call);
+              });
+            } else {
+              peer = new Peer({ debug: 1 });
+              peer.on('open', () => {
+                statusText.textContent = '正在连接主持人...';
+                const call = peer.call('mtg-' + myRoom, localStream, { metadata: { name: myName } });
+                if (call) bindCall(call);
+              });
+            }
+            peer.on('error', (err) => {
+              statusText.textContent = '连接失败: ' + err.type;
+              if (err.type === 'peer-unavailable') alert('房间不存在或主持人未在线');
+            });
+          }
+
+          function bindCall(call) {
+            calls.set(call.peer, call);
+            call.on('stream', (remoteStream) => {
+              statusText.textContent = '通话中';
+              addRemoteTile(call.peer, remoteStream, call.metadata && call.metadata.name);
+            });
+            call.on('close', () => removeRemoteTile(call.peer));
+            call.on('error', () => removeRemoteTile(call.peer));
+          }
+
+          function addRemoteTile(id, stream, name) {
+            let item = remoteTiles.get(id);
+            if (!item) {
+              const tile = document.createElement('div');
+              tile.className = 'tile';
+              const video = document.createElement('video');
+              video.autoplay = true;
+              video.playsInline = true;
+              const label = document.createElement('span');
+              label.className = 'label';
+              label.textContent = name || '对方';
+              tile.append(video, label);
+              grid.appendChild(tile);
+              item = { tile, video };
+              remoteTiles.set(id, item);
+            }
+            item.video.srcObject = stream;
+            item.video.play().catch(() => {});
+          }
+
+          function removeRemoteTile(id) {
+            const item = remoteTiles.get(id);
+            if (item) item.tile.remove();
+            remoteTiles.delete(id);
+            calls.delete(id);
+          }
+
+          document.getElementById('micBtn').onclick = (e) => {
+            const t = localStream && localStream.getAudioTracks()[0];
+            if (!t) return;
+            t.enabled = !t.enabled;
+            e.target.textContent = t.enabled ? '🎤 静音' : '🔇 已静音';
+          };
+
+          document.getElementById('camBtn').onclick = (e) => {
+            const t = localStream && localStream.getVideoTracks()[0];
+            if (!t) return;
+            t.enabled = !t.enabled;
+            e.target.textContent = t.enabled ? '📷 关摄像头' : '🚫 已关闭';
+          };
+
+          document.getElementById('copyBtn').onclick = () => {
+            navigator.clipboard.writeText(myRoom).then(() => {
+              const b = document.getElementById('copyBtn');
+              b.textContent = '已复制';
+              setTimeout(() => b.textContent = '复制', 1200);
+            });
+          };
+
+          document.getElementById('shareBtn').onclick = async () => {
+            const btn = document.getElementById('shareBtn');
+            if (screenStream) {
+              stopShare();
+              return;
+            }
+            try {
+              screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+              const track = screenStream.getVideoTracks()[0];
+              calls.forEach((call) => {
+                const pc = call.peerConnection;
+                if (!pc) return;
+                pc.getSenders().forEach((s) => {
+                  if (s.track && s.track.kind === 'video') s.replaceTrack(track).catch(() => {});
+                });
+              });
+              if (localVideoEl) localVideoEl.srcObject = screenStream;
+              btn.textContent = '⏹️ 停止共享';
+              btn.classList.add('active');
+              track.onended = stopShare;
+            } catch (e) {
+              alert('共享失败: ' + e.message);
+            }
+          };
+
+          function stopShare() {
+            if (!screenStream) return;
+            screenStream.getTracks().forEach(t => t.stop());
+            screenStream = null;
+            const camTrack = localStream && localStream.getVideoTracks()[0];
+            calls.forEach((call) => {
+              const pc = call.peerConnection;
+              if (!pc) return;
+              pc.getSenders().forEach((s) => {
+                if (s.track && s.track.kind === 'video' && camTrack) s.replaceTrack(camTrack).catch(() => {});
+              });
+            });
+            if (localVideoEl) localVideoEl.srcObject = localStream;
+            const btn = document.getElementById('shareBtn');
+            btn.textContent = '🖥️ 共享屏幕';
+            btn.classList.remove('active');
+          }
+
+          document.getElementById('leaveBtn').onclick = () => {
+            if (screenStream) stopShare();
+            if (localStream) localStream.getTracks().forEach(t => t.stop());
+            if (peer) peer.destroy();
+            location.reload();
+          };
+          </script>
+          </body>
+          </html>
+          EOF
+
+          sed -i "s/__MODE__/${{ matrix.mode }}/g" www/index.html
+          npx cap add android
+          npx cap sync android
+
+          JAVADIR=android/app/src/main/java/${{ matrix.pkg }}
+
+          cat << 'EOF' > $JAVADIR/MainActivity.java
+          package __PKG__;
+          import android.content.Intent;
+          import android.os.Bundle;
+          import com.getcapacitor.BridgeActivity;
+          public class MainActivity extends BridgeActivity {
+            public static MainActivity instance;
+            @Override public void onCreate(Bundle savedInstanceState) {
+              registerPlugin(ScreenSharePlugin.class);
+              super.onCreate(savedInstanceState);
+              instance = this;
+            }
+            @Override public void onActivityResult(int requestCode, int resultCode, Intent data) {
+              super.onActivityResult(requestCode, resultCode, data);
+              if (requestCode == 10086 && resultCode == RESULT_OK && data != null) {
+                ScreenShareService.start(this, resultCode, data);
+              }
+            }
+          }
+          EOF
+
+          cat << 'EOF' > $JAVADIR/ScreenSharePlugin.java
+          package __PKG__;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.media.projection.MediaProjectionManager;
+          import com.getcapacitor.Plugin;
+          import com.getcapacitor.PluginCall;
+          import com.getcapacitor.PluginMethod;
+          import com.getcapacitor.annotation.CapacitorPlugin;
+          @CapacitorPlugin(name = "ScreenShare")
+          public class ScreenSharePlugin extends Plugin {
+            @PluginMethod public void start(PluginCall call) {
+              try {
+                MediaProjectionManager mpm = (MediaProjectionManager) getContext().getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+                Intent intent = mpm.createScreenCaptureIntent();
+                getActivity().startActivityForResult(intent, 10086);
+                call.resolve();
+              } catch (Exception e) { call.reject(e.getMessage()); }
+            }
+            @PluginMethod public void stop(PluginCall call) {
+              try { ScreenShareService.stop(getContext()); call.resolve(); }
+              catch (Exception e) { call.reject(e.getMessage()); }
+            }
+          }
+          EOF
+
+          cat << 'EOF' > $JAVADIR/ScreenShareService.java
+          package __PKG__;
+          import android.app.*;
+          import android.content.*;
+          import android.content.pm.ServiceInfo;
+          import android.graphics.*;
+          import android.hardware.display.*;
+          import android.media.Image;
+          import android.media.ImageReader;
+          import android.media.projection.*;
+          import android.os.*;
+          import android.util.*;
+          import android.view.WindowManager;
+          import java.io.ByteArrayOutputStream;
+          import java.nio.ByteBuffer;
+
+          public class ScreenShareService extends Service {
+            private MediaProjection mp;
+            private VirtualDisplay vd;
+            private ImageReader ir;
+            private long last = 0;
+
+            public static void start(Context ctx, int code, Intent data) {
+              Intent i = new Intent(ctx, ScreenShareService.class);
+              i.putExtra("code", code);
+              i.putExtra("data", data);
+              if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i);
+              else ctx.startService(i);
+            }
+            public static void stop(Context ctx) {
+              ctx.stopService(new Intent(ctx, ScreenShareService.class));
+            }
+
+            @Override public int onStartCommand(Intent intent, int flags, int startId) {
+              if (intent == null) return START_NOT_STICKY;
+              int code = intent.getIntExtra("code", -1);
+              Intent data = intent.getParcelableExtra("data");
+              if (code == -1 || data == null) return START_NOT_STICKY;
+
+              String chId = "sc";
+              NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+              if (Build.VERSION.SDK_INT >= 26) {
+                nm.createNotificationChannel(new NotificationChannel(chId, "屏幕共享", NotificationManager.IMPORTANCE_LOW));
+              }
+              Notification.Builder nb = Build.VERSION.SDK_INT >= 26
+                ? new Notification.Builder(this, chId) : new Notification.Builder(this);
+              nb.setContentTitle("正在共享屏幕").setSmallIcon(android.R.drawable.ic_menu_camera);
+              Notification notif = nb.build();
+              if (Build.VERSION.SDK_INT >= 29) startForeground(1, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+              else startForeground(1, notif);
+
+              MediaProjectionManager mpm = (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
+              mp = mpm.getMediaProjection(code, data);
+
+              WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+              DisplayMetrics dm = new DisplayMetrics();
+              wm.getDefaultDisplay().getMetrics(dm);
+              int w = Math.min(dm.widthPixels, 720);
+              int h = (int)((float)dm.heightPixels * w / dm.widthPixels);
+              if (h % 2 != 0) h--;
+
+              ir = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2);
+              vd = mp.createVirtualDisplay("sc", w, h, dm.densityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, ir.getSurface(), null, null);
+
+              ir.setOnImageAvailableListener(reader -> {
+                Image img = null;
+                try {
+                  img = reader.acquireLatestImage();
+                  if (img == null) return;
+                  long now = System.currentTimeMillis();
+                  if (now - last < 80) return;
+                  last = now;
+
+                  Image.Plane plane = img.getPlanes()[0];
+                  ByteBuffer buf = plane.getBuffer();
+                  int ps = plane.getPixelStride();
+                  int rs = plane.getRowStride();
+                  int pad = rs - ps * w;
+                  int bw = w + pad / ps;
+                  Bitmap bmp = Bitmap.createBitmap(bw, h, Bitmap.Config.ARGB_8888);
+                  bmp.copyPixelsFromBuffer(buf);
+                  Bitmap crop = Bitmap.createBitmap(bmp, 0, 0, w, h);
+                  ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                  crop.compress(Bitmap.CompressFormat.JPEG, 55, baos);
+                  String b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
+                  if (MainActivity.instance != null) {
+                    MainActivity.instance.runOnUiThread(() -> {
+                      if (MainActivity.instance.getBridge() != null) {
+                        MainActivity.instance.getBridge().eval(
+                          "window.__onScreenFrame && window.__onScreenFrame('data:image/jpeg;base64," + b64 + "')", null);
+                      }
+                    });
+                  }
+                  crop.recycle();
+                  bmp.recycle();
+                } catch (Exception e) {
+                  Log.e("ScreenShare", e.toString());
+                } finally {
+                  if (img != null) img.close();
+                }
+              }, null);
+              return START_STICKY;
+            }
+
+            @Override public void onDestroy() {
+              try {
+                if (vd != null) vd.release();
+                if (ir != null) ir.close();
+                if (mp != null) mp.stop();
+              } catch (Exception ignored) {}
+              super.onDestroy();
+            }
+            @Override public IBinder onBind(Intent intent) { return null; }
+          }
+          EOF
+
+          sed -i "s/__PKG__/${{ matrix.appId }}/g" $JAVADIR/*.java
+
+          python3 - << 'PYEOF'
+          import io
+          p = 'android/app/src/main/AndroidManifest.xml'
+          s = io.open(p, encoding='utf-8').read()
+          perms = '''
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.CAMERA" />
+              <uses-permission android:name="android.permission.RECORD_AUDIO" />
+              <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+          '''
+          if 'FOREGROUND_SERVICE_MEDIA_PROJECTION' not in s:
+              s = s.replace('<application', perms + '    <application', 1)
+          svc = '        <service android:name=".ScreenShareService" android:foregroundServiceType="mediaProjection" android:exported="false" />\n    '
+          if 'ScreenShareService' not in s:
+              s = s.replace('</application>', svc + '</application>', 1)
+          io.open(p, 'w', encoding='utf-8').write(s)
+          PYEOF
+
+          sed -i 's|<string name="app_name">.*</string>|<string name="app_name">${{ matrix.name }}</string>|' android/app/src/main/res/values/strings.xml
+
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          cd ..
+          cp android/app/build/outputs/apk/debug/app-debug.apk "meeting-${{ matrix.app }}.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk-${{ matrix.app }}
+          path: cap/meeting-${{ matrix.app }}.apk
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v1
+        with:
+          tag_name: v1.0
+          name: 会议软件安装包
+          files: dist/*.apk
+          token: ${{ secrets.GITHUB_TOKEN }}
