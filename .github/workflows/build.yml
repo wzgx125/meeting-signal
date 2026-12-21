@@ -1,0 +1,71 @@
+name: Build Xiaoyu Meeting
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Generate all config files
+        run: |
+          cat > package.json <<'EOF'
+          {
+            "name": "xiaoyu-meeting",
+            "private": true,
+            "version": "1.0.0"
+          }
+          EOF
+
+          cat > capacitor.config.json <<'EOF'
+          {
+            "appId": "com.xiaoyu.meeting",
+            "appName": "小宇会议",
+            "webDir": "www"
+          }
+          EOF
+
+          cat > .gitignore <<'EOF'
+          node_modules
+          android
+          www
+          *.apk
+          EOF
+
+      - name: Install Capacitor
+        run: npm install @capacitor/core@5 @capacitor/cli@5 @capacitor/android@5
+
+      - name: Prepare web
+        run: |
+          mkdir -p www
+          cp app.html www/index.html
+
+      - name: Add Android
+        run: npx cap add android
+
+      - name: Sync
+        run: npx cap sync android
+
+      - name: Build APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: xiaoyu-meeting-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
