@@ -1,8 +1,0 @@
-{
-  "appId": "com.xiaoyu.meeting",
-  "appName": "小宇会议",
-  "webDir": "www",
-  "server": {
-    "androidScheme": "https"
-  }
-}
