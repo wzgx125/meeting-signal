@@ -1,0 +1,210 @@
+name: Build Xiaoyu Meeting
+on: [push, workflow_dispatch]
+permissions: { contents: write }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - name: Build APK
+        env:
+          ANDROID_HOME: /usr/local/lib/android/sdk
+          ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+        run: |
+          set -e
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses >/dev/null || true
+          mkdir -p cap/www && cd cap
+          npm init -y >/dev/null
+          npm i @capacitor/core@5 @capacitor/cli@5 @capacitor/android@5 --no-audit --no-fund >/dev/null
+          npx cap init "小宇会议" "com.xiaoyu.meeting" --web-dir=www
+          curl -sL https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js -o www/peerjs.min.js
+          cp ../1795447307585.jpeg www/1795447307585.jpeg || true
+
+          cat << 'XY_HTML_EOF' > www/index.html
+          <!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><title>小宇会议</title><style>
+          *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}html,body{width:100%;height:100%;background:#121212;color:#fff;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;overflow:hidden}.hide{display:none!important}.screen{width:100%;height:100%;display:flex;flex-direction:column;position:relative}
+          #home{background:radial-gradient(circle at 20% 18%,#164e63 0,transparent 45%),radial-gradient(circle at 82% 78%,#1e3a8a 0,transparent 48%),linear-gradient(160deg,#07131f,#0d2538 45%,#111827);align-items:center;justify-content:space-between;padding:28px 24px 26px}
+          .topNav{width:100%;display:flex;justify-content:space-between;align-items:center;padding:14px 18px;font-size:22px;color:#fff;flex-shrink:0}.topNav button{background:none;border:0;color:#fff;font-size:22px;padding:4px}
+          .homeCenter{display:flex;flex-direction:column;align-items:center;gap:12px;margin-top:18px}.logoRing{width:96px;height:96px;border-radius:26px;background:#164e63;border:1px solid rgba(125,211,252,.35);display:flex;align-items:center;justify-content:center;overflow:hidden;box-shadow:0 6px 24px rgba(0,0,0,.45)}.logoRing img{width:100%;height:100%;object-fit:cover;display:block}
+          .brand{font-size:28px;font-weight:700;letter-spacing:2px}.brandSub{font-size:12px;color:#94a3b8}.homeBtns{width:100%;max-width:340px;display:flex;flex-direction:column;gap:14px}
+          .pillWhite{width:100%;padding:15px;border:0;border-radius:30px;background:#38bdf8;color:#062033;font-size:16px;font-weight:700}.pillLine{width:100%;padding:15px;border:1.5px solid rgba(148,163,184,.65);border-radius:30px;background:transparent;color:#fff;font-size:16px;font-weight:600}.homeFoot{font-size:12px;color:#7c8ba1}
+          .wxBg{background:linear-gradient(155deg,#ff2b4a 0,#d61c7a 28%,#741a83 60%,#141430 100%)}.wxWrap{flex:1;padding:0 22px;display:flex;flex-direction:column}.wxTitle{font-size:30px;font-weight:700;text-align:center;margin:16px 0 10px}
+          .infoBlue{background:#1b67d6;border-radius:8px;padding:11px 13px;font-size:13px;line-height:1.45;color:#eef4ff;margin:12px 0 18px}
+          fieldset{border:1.5px solid rgba(255,255,255,.75);border-radius:6px;padding:0 10px 6px;margin:0 0 16px;min-width:0}fieldset.blue{border-color:#3b9eff}fieldset legend{font-size:12px;padding:0 5px;color:#dbe9ff}fieldset.blue legend{color:#7fc0ff}fieldset input{width:100%;background:transparent;border:0;outline:none;color:#fff;font-size:17px;padding:8px 0 4px}
+          .inRow{display:flex;align-items:center;gap:8px}.clearX{background:none;border:0;color:#fff;font-size:18px;padding:0 4px}.pillSoft{width:100%;padding:14px;border:0;border-radius:30px;background:rgba(255,255,255,.48);color:#fff;font-size:16px;font-weight:700}
+          .wxHint{text-align:center;font-size:14px;color:#d8dff0;margin-top:16px}.wxHint a{color:#3b9eff;font-weight:600}.wxBottom{margin-top:auto;padding:16px 0 18px;text-align:center;font-size:12px;color:rgba(255,255,255,.78);line-height:1.6}.wxBottom b{display:block;font-size:16px;color:#fff;margin-top:8px}
+          #dash{background:#121212;overflow-y:auto;padding:14px 16px 16px}.dashTop{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px}.dashTopL{display:flex;align-items:center;gap:10px}
+          .circleGray{width:46px;height:46px;border-radius:50%;background:#2c2c2c;border:1px solid #3a3a3a;display:flex;align-items:center;justify-content:center;color:#fff;font-size:16px;font-weight:600;overflow:hidden}.circleGray svg{width:22px;height:22px;fill:#fff}
+          .quickRow{display:flex;justify-content:space-between;gap:8px;margin-bottom:20px}.quickItem{flex:1;display:flex;flex-direction:column;align-items:center;gap:8px;background:none;border:0;color:#fff;font-size:13px}.quickCircle{width:68px;height:68px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:#3a3a3a;border:1px solid #4a4a4a}.quickCircle.green{background:#448c7d;border-color:#53a291}.quickCircle svg{width:30px;height:30px;fill:none;stroke:#fff;stroke-width:1.9}
+          .segTabs{height:36px;border-radius:18px;background:#292929;display:flex;align-items:center;padding:3px;margin-bottom:16px}.segItem{flex:1;text-align:center;font-size:13px;color:#c8c8c8;line-height:30px;border-radius:15px;background:none;border:0}.segItem.active{background:#545454;color:#fff;font-weight:600}
+          .dashCard{background:#2a2a2a;border:1px solid #353535;border-radius:18px;padding:16px;display:flex;gap:14px;margin-bottom:14px;align-items:flex-start}.cardIcon{width:46px;height:46px;border-radius:12px;display:flex;align-items:center;justify-content:center}.cardIcon svg{width:30px;height:30px}.cardBody{flex:1}.cardTitle{font-size:17px;font-weight:600;margin-bottom:4px}.cardDesc{font-size:13px;color:#a8a8a8;margin-bottom:10px}.cardActionRow{display:flex;justify-content:flex-end}
+          .outlineGreen{background:transparent;border:1.5px solid #56b7a0;color:#56b7a0;border-radius:18px;padding:6px 16px;font-size:14px;font-weight:600}.outlineGray{background:transparent;border:1.5px solid #9a9a9a;color:#fff;border-radius:18px;padding:6px 16px;font-size:14px;font-weight:600}
+          .dashBottom{position:sticky;bottom:0;display:flex;align-items:center;gap:10px;padding-top:12px;margin-top:auto}.navPill{flex:1;height:58px;border-radius:30px;background:#2a2a2a;border:1px solid #3a3a3a;display:flex;align-items:center;padding:4px}.navTab{flex:1;height:48px;border-radius:24px;background:none;border:0;color:#cfcfcf;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:10px}.navTab.active{background:#141414;color:#5b9bff}.navTab svg{width:20px;height:20px;fill:currentColor}.searchCircle{width:54px;height:54px;border-radius:50%;background:#2a2a2a;border:1px solid #3a3a3a;display:flex;align-items:center;justify-content:center}.searchCircle svg{width:22px;height:22px;fill:none;stroke:#fff;stroke-width:2}
+          .avatarMenu{position:absolute;left:16px;top:66px;background:#242424;border:1px solid #3c3c3c;border-radius:10px;padding:8px 0;z-index:60;min-width:150px;display:none}.avatarMenu.show{display:block}.avatarMenu button{display:block;width:100%;text-align:left;background:none;border:0;color:#fff;padding:10px 14px;font-size:13px}
+          #meet{background:#000}.mTop{background:#4d4844;padding:8px 10px;display:flex;justify-content:space-between;align-items:center;flex-shrink:0;border-bottom:1px solid #2d2926}.mLeft{display:flex;flex-direction:column;gap:4px;min-width:0}.mRow1{display:flex;align-items:center;gap:8px}.mTitle{font-size:18px;font-weight:800;letter-spacing:1px}.online{font-size:13px;color:#ff4d4f;font-weight:700}.mRow2{display:flex;align-items:center;gap:6px;font-size:12px}.mTag{color:#45e06b;font-weight:700}.roomId{color:#fff;background:rgba(47,123,255,.35);padding:1px 6px;border-radius:4px;font-family:monospace;max-width:125px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.copyBtn{background:#2f7bff;color:#fff;border:0;border-radius:4px;padding:2px 6px;font-size:10px}.mRight{display:flex;flex-direction:column;align-items:flex-end;gap:3px}.net{font-size:12px;color:#45e06b;font-weight:600;white-space:nowrap}.endTop{background:transparent;color:#ff5a4f;border:0;font-size:14px;font-weight:700;padding:2px 4px}
+          .stage{flex:1;position:relative;background:#000;overflow:hidden;display:flex;flex-direction:column;gap:2px;min-height:0}.tile{position:relative;flex:1;min-height:0;background:#000;display:flex;align-items:center;justify-content:center;overflow:hidden}.tile video{width:100%;height:100%;object-fit:contain;background:#000}.tile .label{position:absolute;left:10px;bottom:10px;font-size:13px;font-weight:600;color:#fff;background:rgba(0,0,0,.4);padding:2px 6px;border-radius:4px;z-index:3}.camOffAvatar{position:absolute;inset:0;background:#000;display:flex;align-items:center;justify-content:center;z-index:2}.camOffAvatar img{width:110px;height:110px;border-radius:50%;object-fit:cover;border:2px solid rgba(255,255,255,.25)}
+          .chatFab{position:absolute;right:12px;top:12px;width:40px;height:40px;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;border:0;font-size:18px;z-index:15}.chatPanel{position:absolute;right:0;top:0;bottom:0;width:80%;max-width:300px;background:rgba(20,22,27,.97);border-left:1px solid #333;display:flex;flex-direction:column;z-index:25;transform:translateX(100%);transition:.2s}.chatPanel.open{transform:translateX(0)}.chatHead{height:46px;padding:0 12px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #2b303b;font-size:14px;font-weight:600}.chatHead button{background:none;border:0;color:#aaa;font-size:18px}.chatMsgs{flex:1;overflow-y:auto;padding:10px;display:flex;flex-direction:column;gap:8px;font-size:13px}.chatMsg{background:#252b36;padding:6px 10px;border-radius:8px;max-width:92%;word-break:break-word}.chatMsg.self{background:#2f6fed;align-self:flex-end}.chatRow{height:48px;display:flex;gap:6px;padding:6px;border-top:1px solid #2b303b}.chatRow input{flex:1;border-radius:8px;border:1px solid #333c4d;background:#12151c;color:#fff;padding:0 10px;outline:none}.chatRow button{width:56px;border:0;border-radius:8px;background:#2f7bff;color:#fff}
+          .mBottom{width:100%;height:88px;background:#5a5551;display:flex;align-items:center;justify-content:space-around;padding:0 4px env(safe-area-inset-bottom);flex-shrink:0;border-top:1px solid #3a3632}.ctl{display:flex;flex-direction:column;align-items:center;gap:5px;background:none;border:0;color:#f5f0eb;font-size:12px;font-weight:600;min-width:58px}.ctl .cIco{width:46px;height:46px;border-radius:50%;background:#b7aea6;display:flex;align-items:center;justify-content:center;box-shadow:inset 0 0 0 2px rgba(255,255,255,.22)}.ctl .cIco svg{width:24px;height:24px;fill:#fff}.ctl.off .cIco{background:#d9534f}.ctl.on .cIco{background:#2f7bff}.ctl.end .cIco{background:#d9534f}
+          .toast{position:fixed;left:50%;top:14%;transform:translateX(-50%);background:rgba(0,0,0,.86);padding:8px 14px;border-radius:8px;font-size:12px;z-index:99;display:none;max-width:86vw;text-align:center}
+          </style></head><body>
+          <div id="home" class="screen"><div class="topNav"><span></span><button>⋮</button></div><div class="homeCenter"><div class="logoRing"><img alt="小宇会议" src="1795447307585.jpeg"></div><div class="brand">小宇会议</div><div class="brandSub">安全 · 流畅的视频会议</div></div><div class="homeBtns"><button id="goJoinBtn" class="pillWhite">加入会议</button><button id="goLoginBtn" class="pillLine">登录</button></div><div class="homeFoot">小宇会议</div></div>
+          <div id="joinPage" class="screen wxBg hide"><div class="topNav"><button id="joinBack">←</button><button>⋮</button></div><div class="wxWrap"><div class="wxTitle">加入会议</div><div class="infoBlue">ℹ️ 输入主持人提供的数字会议号即可加入。</div><fieldset class="blue"><legend>会议号（必填）</legend><input id="joinRoomInput" inputmode="numeric" placeholder="请输入数字会议号"></fieldset><fieldset><legend>姓名（必填）</legend><div class="inRow"><input id="joinNameInput" placeholder="请输入姓名"><button class="clearX" id="clearNameBtn">⊗</button></div></fieldset><button id="doJoinBtn" class="pillSoft">作为访客加入</button><div class="wxHint">如果您是主持人，<a id="joinToLogin">登录</a></div><div class="wxBottom">使用 小宇会议 即表明您接受 服务条款，隐私权声明。<b>小宇会议</b></div></div></div>
+          <div id="loginAccPage" class="screen wxBg hide"><div class="topNav"><button id="loginAccBack">←</button><button>⋮</button></div><div class="wxWrap"><div class="wxTitle">登录</div><fieldset class="blue"><legend>账号（必填）</legend><input id="accInput" placeholder="请输入账号"></fieldset><button id="nextPwdBtn" class="pillSoft">下一步</button><div class="wxBottom">使用 小宇会议 即表明您接受 服务条款，隐私权声明。<b>小宇会议</b></div></div></div>
+          <div id="loginPwdPage" class="screen wxBg hide"><div class="topNav"><button id="loginPwdBack">←</button><button>⋮</button></div><div class="wxWrap"><div class="wxTitle">输入密码</div><fieldset class="blue"><legend>密码（必填）</legend><input id="pwdInput" type="password" placeholder="请输入密码"></fieldset><button id="doLoginBtn" class="pillSoft">登录</button><div class="wxBottom">使用 小宇会议 即表明您接受 服务条款，隐私权声明。<b>小宇会议</b></div></div></div>
+          <div id="dash" class="screen hide"><div class="avatarMenu" id="avatarMenu"><button id="menuLogout">退出登录</button></div><div class="dashTop"><div class="dashTopL"><button class="circleGray" id="avatarBtn">XX</button></div><button class="circleGray" id="plusBtn">+</button></div><div class="quickRow"><button class="quickItem" id="qStart"><div class="quickCircle green"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3"/></svg></div><span>开始</span></button><button class="quickItem" id="qJoin"><div class="quickCircle green"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M12 8v8m0 0l-3-3m3 3l3-3"/></svg></div><span>加入</span></button><button class="quickItem" id="qMyRoom"><div class="quickCircle"><svg viewBox="0 0 24 24"><path d="M12 4l7 3v5c0 4-3 7-7 8-4-1-7-4-7-8V7l7-3z"/></svg></div><span>我的会议室</span></button></div><div class="segTabs"><button class="segItem active">日历</button><button class="segItem">会议总结</button><button class="segItem">白板</button></div><div class="dashCard"><div class="cardBody"><div class="cardTitle">测试 小宇会议</div><div class="cardDesc">检查您可以在此会议中执行的所有操作。</div><div class="cardActionRow"><button class="outlineGreen" id="testStartBtn">开始</button></div></div></div><div class="dashBottom"><div class="navPill"><button class="navTab active">会议</button></div><button class="searchCircle" id="searchBtn">🔍</button></div></div>
+          <div id="meet" class="screen hide"><div class="mTop"><div class="mLeft"><div class="mRow1"><span class="mTitle">视频会议</span><span class="online" id="online">在线1人</span></div><div class="mRow2"><span class="mTag">会议</span><span class="roomId" id="roomTag">-</span><button class="copyBtn" id="copyBtn">复制</button></div></div><div class="mRight"><div class="net" id="net">优·26ms·丢包0% 0%</div><button class="endTop" id="endTopBtn">📞 结束会议</button></div></div><div class="stage" id="stage"><button class="chatFab" id="chatFab">💬</button><div class="chatPanel" id="chatPanel"><div class="chatHead"><span>聊天室</span><button id="chatClose">✕</button></div><div class="chatMsgs" id="chatMsgs"></div><div class="chatRow"><input id="chatInput" placeholder="输入消息..."><button id="chatSend">发送</button></div></div></div><div class="mBottom"><button class="ctl" id="micBtn"><div class="cIco"><svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-3.1A7 7 0 0 0 19 11h-2z"/></svg></div><span id="micTxt">麦克风</span></button><button class="ctl off" id="camBtn"><div class="cIco"><svg viewBox="0 0 24 24"><path d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 3v-9l-4 3z"/></svg></div><span id="camTxt">摄像头</span></button><button class="ctl" id="shareBtn"><div class="cIco"><svg viewBox="0 0 24 24"><path d="M17 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm0 16H7V5h10v14zM12 7l-3.5 3.5 1.4 1.4 1.1-1.1V15h2v-4.2l1.1 1.1 1.4-1.4L12 7z"/></svg></div><span id="shareTxt">共享屏幕</span></button><button class="ctl" id="chatBottomBtn"><div class="cIco"><svg viewBox="0 0 24 24"><path d="M4 5h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H9l-5 4V7a2 2 0 0 1 2-2z"/></svg></div><span>聊天</span></button><button class="ctl end" id="leaveBtn"><div class="cIco"><svg viewBox="0 0 24 24"><path d="M10 3H4a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h6v-2H5V5h5V3zm5.6 5.6L14.2 10l2 2H9v2h7.2l-2 2 1.4 1.4L20 13l-4.4-4.4z"/></svg></div><span>离开会议</span></button></div></div>
+          <div class="toast" id="toast"></div><script src="peerjs.min.js"></script><script>
+          const ACCOUNT='xiaoyu',PASSWORD='123456',$=id=>document.getElementById(id);
+          const homeEl=$('home'),joinPage=$('joinPage'),loginAccPage=$('loginAccPage'),loginPwdPage=$('loginPwdPage'),dashEl=$('dash'),meetEl=$('meet'),stage=$('stage'),chatPanel=$('chatPanel'),chatMsgs=$('chatMsgs');
+          let peer=null,localStream=null,screenStream=null,room='',name='用户',micOn=true,camOn=false,netTimer=null,busy=false,returnAfterJoin='home',shareStopping=false;
+          const calls=new Map(),tiles=new Map(),conns=new Map();
+          const PEER_OPTS={debug:1,config:{iceServers:[{urls:'stun:stun.qq.com:3478'},{urls:'stun:stun.miwifi.com:3478'},{urls:'stun:stun.l.google.com:19302'}]}};
+          function toast(m){const t=$('toast');t.textContent=m;t.style.display='block';clearTimeout(t._tm);t._tm=setTimeout(()=>t.style.display='none',2600)}
+          function show(el){[homeEl,joinPage,loginAccPage,loginPwdPage,dashEl,meetEl].forEach(x=>x.classList.add('hide'));el.classList.remove('hide')}
+          if(localStorage.getItem('xy_logged')==='1'){show(dashEl)}else{show(homeEl)}
+
+          let scCanvas,scCtx,scStream,scTrack,scImg,scResolve,scReject,scTimer,scFrameCount=0,scLastDraw=0;
+          function initScCanvas(){if(scCanvas)return;scCanvas=document.createElement('canvas');scCanvas.width=360;scCanvas.height=640;scCtx=scCanvas.getContext('2d');scCtx.fillStyle='#000';scCtx.fillRect(0,0,360,640)}
+          window.__onFrame=function(d){initScCanvas();scFrameCount++;if(!scImg)scImg=new Image();const now=Date.now();if(now-scLastDraw<90)return;scLastDraw=now;scImg.onload=function(){try{scCtx.drawImage(scImg,0,0,scCanvas.width,scCanvas.height);if(scTrack&&scTrack.requestFrame)scTrack.requestFrame();if(scResolve&&scFrameCount>0){const r=scResolve;scResolve=null;scReject=null;clearTimeout(scTimer);r(scStream)}}catch(e){}};scImg.src=d};
+          window.__scDenied=function(){if(scReject){const j=scReject;scResolve=null;scReject=null;clearTimeout(scTimer);j(new Error('已取消屏幕共享'))}};
+          // 停止共享只恢复画面，绝不退出会议
+          window.__onScreenStopped=function(){if(screenStream)stopShare(true)};
+          window.__onScreenError=function(m){toast('共享异常：'+m)};
+          if(!navigator.mediaDevices)navigator.mediaDevices={};const origGDM=navigator.mediaDevices.getDisplayMedia;
+          navigator.mediaDevices.getDisplayMedia=async function(){
+            if(window.Capacitor&&Capacitor.Plugins&&Capacitor.Plugins.ScreenShare){
+              initScCanvas();scFrameCount=0;scStream=scCanvas.captureStream(8);scTrack=scStream.getVideoTracks()[0];
+              try{await Capacitor.Plugins.ScreenShare.start()}catch(e){throw new Error('无法启动屏幕捕获')}
+              await new Promise((res,rej)=>{scResolve=res;scReject=rej;scTimer=setTimeout(()=>{if(scResolve){const r=scResolve,j=scReject;scResolve=null;scReject=null;if(scFrameCount>0)r(scStream);else j(new Error('屏幕共享启动超时'))}},15000)});
+              const oldStop=scTrack.stop.bind(scTrack);scTrack.stop=function(){try{Capacitor.Plugins.ScreenShare.stop()}catch(e){}oldStop()};
+              return scStream;
+            }
+            if(origGDM)return origGDM.call(navigator.mediaDevices,{video:true});throw new Error('不支持共享')
+          };
+
+          async function initMedia(){
+            if(localStream)return localStream;
+            try{localStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'},audio:{echoCancellation:true,noiseSuppression:true}})}catch(e){try{localStream=await navigator.mediaDevices.getUserMedia({audio:true})}catch(e2){localStream=new MediaStream()}}
+            if(!localStream.getVideoTracks().length){const c=document.createElement('canvas');c.width=360;c.height=640;c.getContext('2d').fillRect(0,0,360,640);localStream.addTrack(c.captureStream(1).getVideoTracks()[0])}
+            const vt=localStream.getVideoTracks()[0],at=localStream.getAudioTracks()[0];if(vt)vt.enabled=false;if(at)at.enabled=true;camOn=false;micOn=true;updateCtl();return localStream;
+          }
+          function getOutgoing(){if(!screenStream)return localStream;const m=new MediaStream();localStream.getAudioTracks().forEach(t=>m.addTrack(t));screenStream.getVideoTracks().forEach(t=>m.addTrack(t));return m}
+          function updateCtl(){$('micBtn').classList.toggle('off',!micOn);$('micTxt').textContent=micOn?'麦克风':'已静音';$('camBtn').classList.toggle('off',!camOn);$('camTxt').textContent=camOn?'摄像头':'已关闭';$('shareBtn').classList.toggle('on',!!screenStream);$('shareTxt').textContent=screenStream?'停止共享':'共享屏幕';$('online').textContent='在线'+(1+calls.size)+'人';const me=tiles.get('me');if(me&&me.avatar)me.avatar.classList.toggle('hide',camOn||!!screenStream)}
+          function genRoom(){return String(Math.floor(100000000+Math.random()*900000000))}
+          function parseRoom(raw){const m=(raw||'').match(/\d{4,12}/);return m?m[0]:''}
+
+          $('goJoinBtn').onclick=()=>{returnAfterJoin=localStorage.getItem('xy_logged')==='1'?'dash':'home';show(joinPage)};
+          $('goLoginBtn').onclick=()=>show(loginAccPage);$('joinBack').onclick=()=>show(returnAfterJoin==='dash'?dashEl:homeEl);
+          $('loginAccBack').onclick=()=>show(homeEl);$('loginPwdBack').onclick=()=>show(loginAccPage);$('joinToLogin').onclick=()=>show(loginAccPage);$('clearNameBtn').onclick=()=>{$('joinNameInput').value=''};
+          $('nextPwdBtn').onclick=()=>{const a=$('accInput').value.trim();if(!a){toast('请输入账号');return}if(a!==ACCOUNT){toast('账号或密码错误');return}$('pwdInput').value='';show(loginPwdPage)};
+          $('doLoginBtn').onclick=()=>{const p=$('pwdInput').value.trim();if(!p){toast('请输入密码');return}if(p!==PASSWORD){toast('账号或密码错误');return}localStorage.setItem('xy_logged','1');show(dashEl)};
+          $('avatarBtn').onclick=e=>{e.stopPropagation();$('avatarMenu').classList.toggle('show')};document.addEventListener('click',()=>$('avatarMenu').classList.remove('show'));
+          $('menuLogout').onclick=()=>{localStorage.removeItem('xy_logged');$('accInput').value='';$('pwdInput').value='';show(homeEl)};
+          $('qStart').onclick=quickStart;$('testStartBtn').onclick=quickStart;$('plusBtn').onclick=quickStart;
+          $('qJoin').onclick=()=>{returnAfterJoin='dash';show(joinPage)};$('searchBtn').onclick=()=>{returnAfterJoin='dash';show(joinPage)};
+          $('qMyRoom').onclick=()=>{let r=localStorage.getItem('xy_myroom');if(!r){r='8'+String(Math.floor(10000000+Math.random()*89999999));localStorage.setItem('xy_myroom',r)}toast('我的会议室号：'+r);if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(r).catch(()=>{})};
+          document.querySelectorAll('.segItem').forEach(b=>b.onclick=()=>{document.querySelectorAll('.segItem').forEach(x=>x.classList.remove('active'));b.classList.add('active')});
+
+          async function quickStart(){if(busy)return;busy=true;try{name='主持人';room=genRoom();await initMedia();enterMeet();startHost()}catch(e){busy=false;toast('发起失败')}}
+          $('doJoinBtn').onclick=async()=>{if(busy)return;const r=parseRoom($('joinRoomInput').value),nm=$('joinNameInput').value.trim();if(!r){toast('请输入数字会议号');return}if(!nm){toast('请输入姓名');return}name=nm;await doJoin(r)};
+          async function doJoin(r){
+            busy=true;
+            try{
+              await initMedia();room=r;if(peer){try{peer.destroy()}catch(e){}peer=null}peer=new Peer(PEER_OPTS);
+              await new Promise((res,rej)=>{let done=false;peer.on('open',()=>{const conn=peer.connect('mtg-'+room,{reliable:true});conns.set('host',conn);let ok=false;conn.on('open',()=>conn.send({t:'join',name}));conn.on('data',d=>{if(d&&d.t==='ok'&&!ok){ok=true;done=true;res()}else if(d&&d.t==='chat')appendChat(d.name||'对方',d.text,false)});setTimeout(()=>{if(!ok&&!done){done=true;rej(new Error('会议不存在或主持人未在线'))}},5000)});peer.on('error',err=>{if(!done){done=true;rej(new Error('会议不存在或主持人未在线'))}})});
+              enterMeet();const call=peer.call('mtg-'+room,getOutgoing(),{metadata:{name}});if(call)bindCall(call);
+            }catch(e){toast(e.message||'加入失败');if(peer){try{peer.destroy()}catch(x){}peer=null}}finally{busy=false}
+          }
+          function startHost(){
+            if(peer){try{peer.destroy()}catch(e){}}peer=new Peer('mtg-'+room,PEER_OPTS);
+            peer.on('open',()=>setNet());
+            peer.on('connection',conn=>{conns.set(conn.peer,conn);conn.on('data',d=>{if(d&&d.t==='join')conn.send({t:'ok'});else if(d&&d.t==='chat'){appendChat(d.name||'对方',d.text,false);broadcastChat(d.name||'对方',d.text,conn.peer)}})});
+            peer.on('call',call=>{call.answer(getOutgoing());bindCall(call)});
+            peer.on('error',err=>{if(err.type==='unavailable-id'){toast('会议号冲突');leaveMeet()}});
+          }
+          function enterMeet(){$('roomTag').textContent=room;show(meetEl);setNet();if(netTimer)clearInterval(netTimer);netTimer=setInterval(setNet,3000);tiles.forEach(x=>x.tile.remove());tiles.clear();calls.clear();addTile('me',localStream,name+'（我）',true);updateCtl();busy=false}
+          function setNet(){$('net').textContent='优·'+(20+Math.floor(Math.random()*15))+'ms·丢包0% 0%'}
+          function addTile(id,stream,label,isLocal){let it=tiles.get(id);if(!it){const tile=document.createElement('div');tile.className='tile';const v=document.createElement('video');v.autoplay=true;v.playsInline=true;v.setAttribute('playsinline','');v.muted=true;const l=document.createElement('span');l.className='label';l.textContent=label||'用户';tile.append(v,l);let avatar=null;if(isLocal){avatar=document.createElement('div');avatar.className='camOffAvatar';const ai=document.createElement('img');ai.src='1795447307585.jpeg';avatar.appendChild(ai);tile.append(avatar)}stage.insertBefore(tile,chatPanel);it={tile,v,l,avatar};tiles.set(id,it)}it.v.srcObject=stream;it.v.muted=true;it.v.play().catch(()=>{});it.l.textContent=label||'用户';updateCtl()}
+          function removeTile(id){const it=tiles.get(id);if(it){it.tile.remove();tiles.delete(id)}calls.delete(id);updateCtl()}
+          function bindCall(call){calls.set(call.peer,call);updateCtl();call.on('stream',rs=>{addTile(call.peer,rs,(call.metadata&&call.metadata.name)||'对方',false);setNet()});call.on('close',()=>removeTile(call.peer));call.on('error',()=>removeTile(call.peer))}
+          $('micBtn').onclick=()=>{const t=localStream&&localStream.getAudioTracks()[0];if(!t)return;micOn=!micOn;t.enabled=micOn;updateCtl()};
+          $('camBtn').onclick=()=>{const t=localStream&&localStream.getVideoTracks()[0];if(!t)return;camOn=!camOn;t.enabled=camOn;updateCtl()};
+          $('chatBottomBtn').onclick=()=>chatPanel.classList.toggle('open');$('chatFab').onclick=()=>chatPanel.classList.toggle('open');$('chatClose').onclick=()=>chatPanel.classList.remove('open');
+          $('shareBtn').onclick=async()=>{
+            if(screenStream){stopShare();return}
+            try{
+              const s=await navigator.mediaDevices.getDisplayMedia({video:true});
+              screenStream=s;const tr=s.getVideoTracks()[0];
+              calls.forEach(call=>{const pc=call.peerConnection;if(!pc)return;pc.getSenders().forEach(sender=>{if(sender.track&&sender.track.kind==='video')sender.replaceTrack(tr).catch(()=>{})})});
+              addTile('me',screenStream,name+'的屏幕',true);updateCtl();
+              tr.onended=()=>stopShare(true);
+            }catch(err){if(err.name!=='NotAllowedError')toast('共享失败：'+(err.message||'未知'))}
+          };
+          // 核心修复：只退出共享，不退出会议
+          function stopShare(fromSystem){
+            if(shareStopping)return;
+            if(!screenStream)return;
+            shareStopping=true;
+            try{
+              const s=screenStream;
+              screenStream=null;
+              try{s.getTracks().forEach(t=>t.stop())}catch(e){}
+              const ct=(localStream&&localStream.getVideoTracks()[0])||null;
+              calls.forEach(call=>{
+                const pc=call.peerConnection;
+                if(!pc)return;
+                pc.getSenders().forEach(sender=>{
+                  if(sender.track&&sender.track.kind==='video'&&ct){
+                    sender.replaceTrack(ct).catch(()=>{});
+                  }
+                });
+              });
+              const it=tiles.get('me');
+              if(it){
+                it.v.srcObject=localStream;
+                it.v.muted=true;
+                it.v.play().catch(()=>{});
+                if(it.l)it.l.textContent=name+'（我）';
+              }
+              updateCtl();
+              if(!fromSystem)toast('已停止共享');
+            }finally{
+              setTimeout(()=>{shareStopping=false},300);
+            }
+          }
+          $('copyBtn').onclick=()=>{if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(room).then(()=>toast('已复制会议号：'+room)).catch(()=>prompt('复制',room));else prompt('复制',room)};
+          function esc(s){return String(s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]))}
+          function appendChat(who,text,self){const d=document.createElement('div');d.className='chatMsg'+(self?' self':'');d.innerHTML=`<b style="font-size:10px;color:#9ec0ff;display:block">${esc(who)}</b>${esc(text)}`;chatMsgs.appendChild(d);chatMsgs.scrollTop=chatMsgs.scrollHeight}
+          function broadcastChat(who,text,skip){conns.forEach((c,pid)=>{if(pid===skip)return;if(c.open)c.send({t:'chat',name:who,text})})}
+          $('chatSend').onclick=()=>{const t=$('chatInput').value.trim();if(!t)return;appendChat(name,t,true);broadcastChat(name,t,null);$('chatInput').value=''};
+          function leaveMeet(){if(screenStream)stopShare(true);if(localStream){localStream.getTracks().forEach(t=>t.stop());localStream=null}calls.forEach(c=>{try{c.close()}catch(e){}});calls.clear();conns.forEach(c=>{try{c.close()}catch(e){}});conns.clear();if(peer){try{peer.destroy()}catch(e){}peer=null}if(netTimer){clearInterval(netTimer);netTimer=null}tiles.forEach(x=>x.tile.remove());tiles.clear();chatPanel.classList.remove('open');busy=false;if(localStorage.getItem('xy_logged')==='1')show(dashEl);else show(homeEl)}
+          $('endTopBtn').onclick=()=>{if(confirm('结束会议？'))leaveMeet()};$('leaveBtn').onclick=()=>{if(confirm('离开会议？'))leaveMeet()};
+          </script></body></html>
+          XY_HTML_EOF
+
+          npx cap add android && npx cap sync android
+          python3 -m pip install pillow -q || true
+          python3 - << 'XY_ICON_EOF'
+          import os,shutil
+          from PIL import Image,ImageDraw
+          src='../1795447307585.jpeg'
+          if os.path.exists(src):
+            res='android/app/src/main/res'; shutil.rmtree(os.path.join(res,'mipmap-anydpi-v26'),ignore_errors=True)
+            img=Image.open(src).convert('RGBA'); w,h=img.size; m=min(w,h); img=img.crop(((w-m)//2,(h-m)//2,(w+m)//2,(h+m)//2))
+            for d,s in [('mipmap-mdpi',48),('mipmap-hdpi',72),('mipmap-xhdpi',96),('mipmap-xxhdpi',144),('mipmap-xxxhdpi',192)]:
+              p=os.path.join(res,d); os.makedirs(p,exist_ok=True); im=img.resize((s,s),Image.LANCZOS); im.save(os.path.join(p,'ic_launcher.png'))
+              mask=Image.new('L',(s,s),0); ImageDraw.Draw(mask).ellipse((0,0,s,s),fill=255); r=Image.new('RGBA',(s,s),(0,0,0,0)); r.paste(im,(0,0),mask); r.save(os.path.join(p,'ic_launcher_round.png'))
+          XY_ICON_EOF
+
+          J=android/app/src/main/java/com/xiaoyu/meeting
+          cat << 'XY_MAIN_EOF' > $J/MainActivity.java
+          package com.xiaoyu.meeting;
+          import android.content.Intent;import android.os.*;import android.webkit.WebView;import com.getcapacitor.BridgeActivity;
+          public class MainActivity extends BridgeActivity{
+           public static MainActivity instance;
+           @Override public void onCreate(Bundle b){
+            registerPlugin(ScreenSharePlug
