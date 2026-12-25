@@ -1,0 +1,125 @@
+name: Build Xiaoyu Private Meeting
+on: [push, workflow_dispatch]
+permissions: { contents: write }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq apktool zipalign unzip
+      - name: Download and rebrand Jitsi
+        run: |
+          set -e
+          python3 - <<'PY'
+          import json, urllib.request, zipfile, io
+          url = "https://f-droid.org/repo/index-v1.jar"
+          data = urllib.request.urlopen(url, timeout=60).read()
+          z = zipfile.ZipFile(io.BytesIO(data))
+          idx = json.loads(z.read("index-v1.json").decode("utf-8"))
+          best = None
+          for p in idx.get("packages", []):
+              if p.get("packageName") == "org.jitsi.meet":
+                  for v in p.get("versions", {}).values():
+                      if v.get("apkName"):
+                          best = v["apkName"]
+          if not best:
+              raise SystemExit("APK not found")
+          print("APK_NAME=" + best)
+          open("apk_name.txt","w").write(best)
+          PY
+          APK_NAME=$(cat apk_name.txt)
+          echo "Downloading: $APK_NAME"
+          curl -L --retry 3 -o base.apk "https://f-droid.org/repo/${APK_NAME}"
+          ls -lh base.apk
+          apktool d -f base.apk -o dec
+
+          python3 - <<'PY'
+          import os, shutil
+          from PIL import Image, ImageDraw
+          src = "1795447307585.jpeg"
+          res = "dec/res"
+          # 删除自适应图标，强制用 PNG 图标
+          for name in os.listdir(res):
+              if name.startswith("mipmap-anydpi"):
+                  shutil.rmtree(os.path.join(res, name), ignore_errors=True)
+          if not os.path.exists(src):
+              raise SystemExit("icon missing")
+          img = Image.open(src).convert("RGBA")
+          w,h = img.size; m = min(w,h)
+          img = img.crop(((w-m)//2,(h-m)//2,(w+m)//2,(h+m)//2))
+          # 替换所有 mipmap 下的 ic_launcher / ic_launcher_round
+          for root, _, files in os.walk(res):
+              if "mipmap" not in root:
+                  continue
+              for f in files:
+                  low = f.lower()
+                  if "ic_launcher" not in low:
+                      continue
+                  path = os.path.join(root, f)
+                  ext = os.path.splitext(f)[1].lower()
+                  try:
+                      # 按文件名推断尺寸，找不到就 192
+                      size = 192
+                      for token, val in [("mdpi",48),("hdpi",72),("xhdpi",96),("xxhdpi",144),("xxxhdpi",192)]:
+                          if token in root:
+                              size = val
+                      im = img.resize((size,size), Image.LANCZOS)
+                      if ext == ".webp":
+                          im.save(path, "WEBP", quality=90)
+                      else:
+                          im.save(path, "PNG")
+                  except Exception as e:
+                      print("skip", path, e)
+          print("icons replaced")
+          PY
+
+          # 修改应用名称
+          python3 - <<'PY'
+          import os, re
+          for root, _, files in os.walk("dec/res"):
+              if not root.endswith("values"):
+                  continue
+              for f in files:
+                  if not f.endswith(".xml"):
+                      continue
+                  p = os.path.join(root, f)
+                  s = open(p, encoding="utf-8", errors="ignore").read()
+                  s2 = s.replace("Jitsi Meet", "小宇会议")
+                  s2 = re.sub(r'(<string name="app_name">).*?(</string>)', r'\1小宇会议\2', s2)
+                  if s2 != s:
+                      open(p, "w", encoding="utf-8").write(s2)
+          print("name replaced")
+          PY
+
+          apktool b dec -o unsigned.apk
+          zipalign -f 4 unsigned.apk aligned.apk
+          keytool -genkeypair -keystore key.jks -alias key0 -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass 123456 -keypass 123456 -dname "CN=Xiaoyu,O=Private,C=CN" || true
+          APKSIGNER=$(find /usr/local/lib/android/sdk/build-tools -name apksigner | sort | tail -n1)
+          echo "apksigner: $APKSIGNER"
+          "$APKSIGNER" sign --ks key.jks --ks-key-alias key0 --ks-pass pass:123456 --key-pass pass:123456 \
+            --out xiaoyu-meeting.apk aligned.apk
+          ls -lh xiaoyu-meeting.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xiaoyu-private-apk
+          path: xiaoyu-meeting.apk
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - uses: softprops/action-gh-release@v1
+        with:
+          tag_name: v21.0
+          name: 小宇会议私人版 v21.0
+          files: dist/xiaoyu-meeting.apk
+          token: ${{ secrets.GITHUB_TOKEN }}
