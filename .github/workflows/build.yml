@@ -1,0 +1,262 @@
+name: Build Xiaoyu Meeting
+on: [push, workflow_dispatch]
+permissions: { contents: write }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v3
+        with: { gradle-version: 8.2 }
+      - name: Build APK
+        env:
+          ANDROID_HOME: /usr/local/lib/android/sdk
+          ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+        run: |
+          set -e
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses >/dev/null || true
+          rm -rf android && mkdir -p android/app/src/main/java/com/xiaoyu/meeting android/app/src/main/res/values
+          cat > android/settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement {
+            repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+            repositories {
+              google(); mavenCentral()
+              maven { url "https://github.com/jitsi/jitsi-maven-repository/raw/master/releases" }
+              maven { url "https://jitpack.io" }
+            }
+          }
+          rootProject.name = "XiaoyuMeeting"
+          include ':app'
+          EOF
+          cat > android/build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.1.4' apply false }
+          EOF
+          cat > android/gradle.properties <<'EOF'
+          android.useAndroidX=true
+          android.enableJetifier=true
+          org.gradle.daemon=false
+          org.gradle.jvmargs=-Xmx3072m -Dfile.encoding=UTF-8
+          EOF
+          cat > android/app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' }
+          android {
+            namespace 'com.xiaoyu.meeting'
+            compileSdk 34
+            defaultConfig {
+              applicationId "com.xiaoyu.meeting"
+              minSdk 24
+              targetSdk 34
+              versionCode 20
+              versionName "20.0"
+              multiDexEnabled true
+              ndk { abiFilters "arm64-v8a", "armeabi-v7a" }
+            }
+            compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+            packaging { jniLibs { pickFirsts += ['**/libc++_shared.so','**/libjsc.so','**/libhermes.so','**/libfbjni.so','**/libreactnativejni.so'] } }
+          }
+          dependencies {
+            implementation 'androidx.appcompat:appcompat:1.6.1'
+            implementation 'androidx.multidex:multidex:2.0.1'
+            implementation('org.jitsi.react:jitsi-meet-sdk:9.2.0') { transitive = true }
+          }
+          EOF
+          cat > android/app/src/main/res/values/strings.xml <<'EOF'
+          <resources><string name="app_name">小宇会议</string></resources>
+          EOF
+          cat > android/app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+              xmlns:tools="http://schemas.android.com/tools">
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+            <uses-permission android:name="android.permission.CAMERA"/>
+            <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+            <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+            <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30"/>
+            <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+            <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+            <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
+            <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+            <uses-permission android:name="android.permission.WAKE_LOCK"/>
+            <application
+                android:name=".App"
+                android:allowBackup="true"
+                android:label="@string/app_name"
+                android:icon="@mipmap/ic_launcher"
+                android:hardwareAccelerated="true"
+                android:usesCleartextTraffic="true"
+                tools:replace="android:allowBackup,android:label,android:icon,android:hardwareAccelerated,android:usesCleartextTraffic">
+              <activity
+                  android:name=".MainActivity"
+                  android:exported="true"
+                  android:theme="@style/Theme.AppCompat.Light.NoActionBar"
+                  android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+              <service
+                  android:name="org.jitsi.meet.sdk.ConnectionService"
+                  android:permission="android.permission.BIND_TELECOM_CONNECTION_SERVICE"
+                  android:exported="true"
+                  tools:replace="android:exported">
+                <intent-filter>
+                  <action android:name="android.telecom.ConnectionService"/>
+                </intent-filter>
+              </service>
+              <activity
+                  android:name="org.jitsi.meet.sdk.JitsiMeetActivity"
+                  android:exported="true"
+                  android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
+                  android:windowSoftInputMode="adjustResize"
+                  tools:replace="android:exported"/>
+            </application>
+          </manifest>
+          EOF
+          cat > android/app/src/main/java/com/xiaoyu/meeting/App.java <<'EOF'
+          package com.xiaoyu.meeting;
+          import android.app.Application;
+          import androidx.multidex.MultiDex;
+          import org.jitsi.meet.sdk.JitsiMeet;
+          public class App extends Application {
+            @Override public void onCreate() {
+              super.onCreate();
+              MultiDex.install(this);
+              JitsiMeet.initialize(this);
+            }
+          }
+          EOF
+          cat > android/app/src/main/java/com/xiaoyu/meeting/MainActivity.java <<'EOF'
+          package com.xiaoyu.meeting;
+          import android.content.ClipData;
+          import android.content.ClipboardManager;
+          import android.content.Context;
+          import android.os.Bundle;
+          import android.text.InputType;
+          import android.view.Gravity;
+          import android.widget.*;
+          import androidx.appcompat.app.AppCompatActivity;
+          import org.jitsi.meet.sdk.*;
+          import java.net.URL;
+          import java.util.Random;
+
+          public class MainActivity extends AppCompatActivity {
+            private EditText roomInput;
+            @Override protected void onCreate(Bundle b) {
+              super.onCreate(b);
+              LinearLayout box = new LinearLayout(this);
+              box.setOrientation(LinearLayout.VERTICAL);
+              box.setPadding(48, 80, 48, 48);
+              box.setBackgroundColor(0xFF121212);
+
+              TextView title = new TextView(this);
+              title.setText("小宇会议");
+              title.setTextColor(0xFFFFFFFF);
+              title.setTextSize(28);
+              title.setGravity(Gravity.CENTER);
+              box.addView(title);
+
+              Button start = new Button(this);
+              start.setText("发起会议（自动生成数字会议号）");
+              box.addView(start);
+
+              roomInput = new EditText(this);
+              roomInput.setHint("输入纯数字会议号");
+              roomInput.setInputType(InputType.TYPE_CLASS_NUMBER);
+              roomInput.setTextColor(0xFFFFFFFF);
+              roomInput.setHintTextColor(0xFF888888);
+              box.addView(roomInput);
+
+              Button join = new Button(this);
+              join.setText("加入会议");
+              box.addView(join);
+
+              TextView tip = new TextView(this);
+              tip.setText("进会议后点右下角 ⋯ -> 共享屏幕\n手机系统弹窗点“立即开始/允许”即可共享");
+              tip.setTextColor(0xFFAAAAAA);
+              tip.setTextSize(13);
+              box.addView(tip);
+
+              setContentView(box);
+
+              start.setOnClickListener(v -> {
+                String digits = String.format("%09d", new Random().nextInt(900000000) + 100000000);
+                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                cm.setPrimaryClip(ClipData.newPlainText("room", digits));
+                Toast.makeText(this, "会议号：" + digits + "，已复制", Toast.LENGTH_LONG).show();
+                launchJitsi(digits, "主持人");
+              });
+
+              join.setOnClickListener(v -> {
+                String d = roomInput.getText().toString().trim().replaceAll("[^0-9]", "");
+                if (d.length() < 4) { Toast.makeText(this, "请输入数字会议号", Toast.LENGTH_SHORT).show(); return; }
+                launchJitsi(d, "访客");
+              });
+            }
+
+            private void launchJitsi(String digits, String displayName) {
+              try {
+                JitsiMeetUserInfo info = new JitsiMeetUserInfo();
+                info.setDisplayName(displayName);
+                JitsiMeetConferenceOptions opt = new JitsiMeetConferenceOptions.Builder()
+                  .setServerURL(new URL("https://meet.jit.si"))
+                  .setRoom("xiaoyu-private-" + digits)
+                  .setUserInfo(info)
+                  .setFeatureFlag("welcomepage.enabled", false)
+                  .setFeatureFlag("prejoinpage.enabled", false)
+                  .setFeatureFlag("chat.enabled", true)
+                  .setFeatureFlag("screen-sharing.enabled", true)
+                  .setFeatureFlag("toolbox.alwaysVisible", true)
+                  .setFeatureFlag("invite.enabled", false)
+                  .setFeatureFlag("live-streaming.enabled", false)
+                  .setFeatureFlag("meeting-password.enabled", false)
+                  .setFeatureFlag("calendar.enabled", false)
+                  .setAudioMuted(false)
+                  .setVideoMuted(false)
+                  .build();
+                JitsiMeetActivity.launch(this, opt);
+              } catch (Exception e) {
+                Toast.makeText(this, "启动失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
+              }
+            }
+          }
+          EOF
+          python3 -m pip install pillow -q || true
+          python3 - <<'EOF'
+          import os
+          from PIL import Image, ImageDraw
+          src='1795447307585.jpeg'; res='android/app/src/main/res'
+          sizes=[('mipmap-mdpi',48),('mipmap-hdpi',72),('mipmap-xhdpi',96),('mipmap-xxhdpi',144),('mipmap-xxxhdpi',192)]
+          if os.path.exists(src):
+            img=Image.open(src).convert('RGBA'); w,h=img.size; m=min(w,h); img=img.crop(((w-m)//2,(h-m)//2,(w+m)//2,(h+m)//2))
+            for d,s in sizes:
+              p=os.path.join(res,d); os.makedirs(p,exist_ok=True)
+              im=img.resize((s,s),Image.LANCZOS); im.save(os.path.join(p,'ic_launcher.png'))
+              mask=Image.new('L',(s,s),0); ImageDraw.Draw(mask).ellipse((0,0,s,s),fill=255)
+              r=Image.new('RGBA',(s,s),(0,0,0,0)); r.paste(im,(0,0),mask); r.save(os.path.join(p,'ic_launcher_round.png'))
+          else:
+            for d,s in sizes:
+              p=os.path.join(res,d); os.makedirs(p,exist_ok=True)
+              Image.new('RGBA',(s,s),(22,78,99,255)).save(os.path.join(p,'ic_launcher.png'))
+          EOF
+          cd android && gradle assembleDebug --no-daemon --max-workers=2 --stacktrace
+          cd .. && cp android/app/build/outputs/apk/debug/app-debug.apk xiaoyu-meeting.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: xiaoyu-apk, path: xiaoyu-meeting.apk }
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - uses: softprops/action-gh-release@v1
+        with:
+          tag_name: v20.0
+          name: 小宇会议 v20.0（纯原生 Jitsi 私人版）
+          files: dist/xiaoyu-meeting.apk
+          token: ${{ secrets.GITHUB_TOKEN }}
