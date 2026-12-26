@@ -1,0 +1,143 @@
+name: Build Xiaoyu Private Meeting
+on: [push, workflow_dispatch]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Build universal rebranded APK
+        env:
+          ANDROID_HOME: /usr/local/lib/android/sdk
+          ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+        run: |
+          set -e
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq unzip curl
+          python3 -m pip install --quiet pillow --break-system-packages || python3 -m pip install --quiet pillow || true
+
+          curl -L -o /usr/local/bin/apktool.jar https://github.com/iBotPeaches/Apktool/releases/download/v2.9.3/apktool_2.9.3.jar
+          APKTOOL="java -jar /usr/local/bin/apktool.jar"
+
+          python3 - <<'PY'
+          import json, urllib.request, os
+          data = json.loads(urllib.request.urlopen("https://f-droid.org/repo/index-v1.json", timeout=60).read().decode("utf-8"))
+          target = next(p for p in data["packages"] if p.get("packageName") == "org.jitsi.meet")
+          versions = target["versions"]
+          sorted_v = sorted(versions.items(), key=lambda kv: int(kv[0]), reverse=True)
+          latest_name = sorted_v[0][1].get("versionName")
+          apks = []
+          for vc, info in sorted_v:
+              if info.get("versionName") == latest_name and info.get("apkName"):
+                  apks.append((info.get("nativecode") or [], info["apkName"]))
+          print("Latest:", latest_name, "APKs:", apks)
+          os.makedirs("bases", exist_ok=True)
+          for i, (abi, apk_name) in enumerate(apks):
+              url = "https://f-droid.org/repo/" + apk_name
+              dst = f"bases/base_{i}.apk"
+              print("Downloading", url, "->", dst)
+              urllib.request.urlretrieve(url, dst)
+          main_idx = 0
+          for i, (abi, apk_name) in enumerate(apks):
+              if "arm64-v8a" in abi:
+                  main_idx = i
+                  break
+          open("main_idx.txt", "w").write(str(main_idx))
+          PY
+
+          MAIN_IDX=$(cat main_idx.txt)
+          BASE_APK="bases/base_${MAIN_IDX}.apk"
+          ls -lh bases/
+          $APKTOOL d -f "$BASE_APK" -o dec
+
+          python3 - <<'PY'
+          import zipfile, os, shutil, glob
+          os.makedirs("dec/lib", exist_ok=True)
+          for apk in sorted(glob.glob("bases/base_*.apk")):
+              with zipfile.ZipFile(apk) as z:
+                  for name in z.namelist():
+                      if name.startswith("lib/") and name.endswith(".so"):
+                          dst = os.path.join("dec", name)
+                          os.makedirs(os.path.dirname(dst), exist_ok=True)
+                          if not os.path.exists(dst):
+                              with z.open(name) as src, open(dst, "wb") as out:
+                                  shutil.copyfileobj(src, out)
+          print("ABIs in dec/lib:", os.listdir("dec/lib"))
+          PY
+
+          python3 - <<'PY'
+          import os, shutil, re
+          from PIL import Image
+          res = "dec/res"
+          for name in os.listdir(res):
+              if "mipmap-anydpi" in name:
+                  shutil.rmtree(os.path.join(res, name), ignore_errors=True)
+          src = "1795447307585.jpeg"
+          if os.path.exists(src):
+              img = Image.open(src).convert("RGBA")
+              w, h = img.size
+              m = min(w, h)
+              img = img.crop(((w-m)//2, (h-m)//2, (w+m)//2, (h+m)//2))
+              size_map = [("mdpi",48),("hdpi",72),("xhdpi",96),("xxhdpi",144),("xxxhdpi",192)]
+              for root, _, files in os.walk(res):
+                  if "mipmap" not in root: continue
+                  for f in files:
+                      low = f.lower()
+                      if not low.startswith("ic_launcher") or low.endswith(".xml"): continue
+                      path = os.path.join(root, f)
+                      ext = os.path.splitext(f)[1].lower()
+                      size = 192
+                      for token, val in size_map:
+                          if token in root: size = val
+                      im = img.resize((size, size), Image.LANCZOS)
+                      if ext == ".webp": im.save(path, "WEBP", quality=90)
+                      else: im.save(path, "PNG")
+          for root, _, files in os.walk(res):
+              if not os.path.basename(root).startswith("values"): continue
+              for f in files:
+                  if not f.endswith(".xml"): continue
+                  p = os.path.join(root, f)
+                  s = open(p, encoding="utf-8", errors="ignore").read()
+                  s2 = re.sub(r'(<string name="app_name">).*?(</string>)', r'\1小宇会议\2', s)
+                  if s2 != s: open(p, "w", encoding="utf-8").write(s2)
+          PY
+
+          $APKTOOL b dec -o unsigned.apk
+          BUILD_TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n1)
+          "$BUILD_TOOLS/zipalign" -f 4 unsigned.apk aligned.apk
+
+          keytool -genkeypair -keystore key.jks -alias key0 -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass 123456 -keypass 123456 -dname "CN=Xiaoyu,O=Private,C=CN" -noprompt
+
+          "$BUILD_TOOLS/apksigner" sign --ks key.jks --ks-key-alias key0 \
+            --ks-pass pass:123456 --key-pass pass:123456 \
+            --out xiaoyu-meeting.apk aligned.apk
+
+          ls -lh xiaoyu-meeting.apk
+          unzip -l xiaoyu-meeting.apk | grep 'lib/' | head -n 30 || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xiaoyu-private-apk
+          path: xiaoyu-meeting.apk
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v1
+        with:
+          tag_name: v21.2
+          name: 小宇会议私人版 v21.2（全架构）
+          files: dist/xiaoyu-meeting.apk
+          token: ${{ secrets.GITHUB_TOKEN }}
